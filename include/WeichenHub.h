@@ -87,6 +87,14 @@ public:
     //
     bool enqueueWeiche(uint8_t index, bool gerade);
 
+    // Diagnoseimpuls: unabhaengig von IST, ohne SOLL/Queue zu veraendern.
+    // Nur aus dem manuellen Diagnose-Befehlspfad aufrufen.
+    // Lehnt aktive Pulse, Selftest, Warteschlange und Cooldown ab.
+    bool startDiagPulse(uint8_t index, bool gerade);
+    // Stoppt nur einen Diagnoseimpuls; niemals einen normalen Weichenpuls.
+    bool stopDiagPulse();
+    bool isDiagPulseActive() const { return m_diagPulseActive; }
+
     // Alle Weichen auf definierte Grundstellung (siehe WEICHEN_GRUNDSTELLUNG)
     bool enqueueGrundstellung();
     
@@ -115,6 +123,7 @@ private:
     // Aktiver Impuls
     // --------------------------------------------------
     bool     m_pulseActive = false;
+    bool     m_diagPulseActive = false;
     Cmd      m_activeCmd;
     uint32_t m_pulseUntilMs = 0;
 
@@ -180,6 +189,7 @@ private:
     void startPulse(const Cmd& cmd);
     void stopPulseAndCheck(const Cmd& cmd);
     void stopPulseOnly(uint8_t index);
+    void finishDiagPulse(uint32_t nowMs);
     void startPulseCustom(uint8_t index, bool gerade, uint32_t pulseMs);
     bool readIstGerade(uint8_t index) const;
 

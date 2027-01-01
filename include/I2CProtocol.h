@@ -30,6 +30,13 @@ constexpr uint8_t CMD_START_SELFTEST = 0x07;
 // Expliziter Auto-Reset: Fahrstraßen-Zähler nullen, Bahnhöfe resetten, Weichen-Grundstellung
 constexpr uint8_t CMD_AUTO_RESET     = 0x08;
 
+// Nur fuer den manuellen Diagnosebetrieb: [cmd,index(0..11),gerade(0/1)].
+// Anders als CMD_SET_WEICHE wird ein Impuls auch bei passender Rueckmeldung
+// ausgefuehrt. Die Pulsdauer ist am Mega1 fest auf 500 ms begrenzt.
+constexpr uint8_t CMD_DIAG_WEICHE_PULSE = 0x09;
+// Sofortige Abschaltung ausschliesslich eines aktiven Diagnoseimpulses: [cmd]
+constexpr uint8_t CMD_DIAG_WEICHE_STOP  = 0x0A;
+
 // Diagnose (read-only snapshots, <=32B)
 constexpr uint8_t CMD_GET_DIAG     = 0xD1; // Mega1DiagV1
 constexpr uint8_t CMD_GET_RELAYS   = 0xD2; // Mega1DiagRelaysV1 (Outputs/Relais read-only)

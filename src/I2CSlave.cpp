@@ -226,6 +226,22 @@ void i2cOnReceive(int len)
             break;
         }
 
+        case CMD_DIAG_WEICHE_PULSE:
+        {
+            // Auch bei fehlerhaften Daten definierte 1-Byte-Antwort.
+            ack = (s_len == 3 && s_buf[1] < NUM_WEICHEN && s_buf[2] <= 1 &&
+                   qPush(CMD_DIAG_WEICHE_PULSE, s_buf[1], s_buf[2])) ? 1 : 0;
+            wantAck = true;
+            break;
+        }
+
+        case CMD_DIAG_WEICHE_STOP:
+        {
+            ack = (s_len == 1 && qPush(CMD_DIAG_WEICHE_STOP, 0, 0)) ? 1 : 0;
+            wantAck = true;
+            break;
+        }
+
         case CMD_RELEASE_BHF:
             if (s_len >= 2)
             {
@@ -348,6 +364,9 @@ void i2cSlaveProcessQueue()
                 // Schutz: während Weichen-Selbsttest läuft, NICHT auf AUTOMATIK schalten
                 if (newMode == BetriebsModus::AUTOMATIK && weichenHub.isSelftestActive())
                     break;
+                // Diagnose-Impuls vor Rueckkehr in AUTOMATIK sicher abschalten.
+                if (newMode == BetriebsModus::AUTOMATIK)
+                    (void)weichenHub.stopDiagPulse();
                 modusController.setMode(newMode);
                 g_payloadDirty = true;
                 mega1SetPending(M1_PEND_STATUS | M1_PEND_DIAG);
@@ -378,6 +397,19 @@ void i2cSlaveProcessQueue()
 #endif
                 trackPowerHub.setPower(it.a, it.b != 0);
                 g_payloadDirty = true;
+                mega1SetPending(M1_PEND_STATUS | M1_PEND_DIAG);
+                break;
+
+            case CMD_DIAG_WEICHE_PULSE:
+                // ACK bestaetigt nur Annahme in I2C-Queue. Der tatsaechliche
+                // Start erfordert MANUELL und eine freie Relais-Impulssteuerung.
+                if (modusController.isManual())
+                    (void)weichenHub.startDiagPulse(it.a, it.b != 0);
+                mega1SetPending(M1_PEND_STATUS | M1_PEND_DIAG);
+                break;
+
+            case CMD_DIAG_WEICHE_STOP:
+                (void)weichenHub.stopDiagPulse();
                 mega1SetPending(M1_PEND_STATUS | M1_PEND_DIAG);
                 break;
 

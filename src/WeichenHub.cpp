@@ -71,6 +71,7 @@ void WeichenHub::begin()
 
     m_qHead = m_qTail = m_qCount = 0;
     m_pulseActive = false;
+    m_diagPulseActive = false;
     
     // Selftest reset
     m_stActive = false;
@@ -92,7 +93,7 @@ void WeichenHub::begin()
 bool WeichenHub::enqueueWeiche(uint8_t index, bool gerade)
 {
     // Während Selftest keine normalen Commands annehmen (deterministisch bleiben)
-    if (m_stActive) return false;
+    if (m_stActive || m_diagPulseActive) return false;
     if (index >= NUM_WEICHEN) return false;
     
     // --------------------------------------------------
@@ -194,7 +195,7 @@ bool WeichenHub::enqueueWeiche(uint8_t index, bool gerade)
 bool WeichenHub::enqueueGrundstellung()
 {
     // Während Selftest NICHT mischen
-    if (m_stActive) return false;
+    if (m_stActive || m_diagPulseActive) return false;
 
     bool ok = true;
     for (uint8_t w = 0; w < NUM_WEICHEN; ++w)
@@ -252,6 +253,61 @@ bool WeichenHub::readIstGerade(uint8_t index) const
 
     // Rückmeldung: LOW = ABBIEGEN, HIGH = GERADE
     return (digitalRead(p.pinRueck) == HIGH);
+}
+
+bool WeichenHub::startDiagPulse(uint8_t index, bool gerade)
+{
+    const uint32_t now = millis();
+    if (index >= NUM_WEICHEN || m_stActive || m_pulseActive || m_qCount != 0)
+        return false;
+    if ((int32_t)(now - m_cooldownUntil[index]) < 0)
+        return false;
+
+    const WPins& p = WEICHEN_PINS[index];
+    // Diagnose steuert ausschliesslich die gewaehlte Spule an. SOLL, normale
+    // Queue und Reduktionsrelais bleiben beim Start unangetastet.
+    digitalWrite(p.pinG, HIGH);
+    digitalWrite(p.pinA, HIGH);
+    digitalWrite(gerade ? p.pinG : p.pinA, LOW);
+
+    m_activeCmd = Cmd{index, gerade};
+    m_pulseActive = true;
+    m_diagPulseActive = true;
+    m_pulseUntilMs = now + WEICHE_PULSE_MS;
+    return true;
+}
+
+void WeichenHub::finishDiagPulse(uint32_t nowMs)
+{
+    if (!m_diagPulseActive) return;
+    const uint8_t index = m_activeCmd.index;
+    stopPulseOnly(index);  // beide Weichenspulen immer AUS
+    m_pulseActive = false;
+    m_diagPulseActive = false;
+    m_cooldownUntil[index] = nowMs + WEICHE_COOLDOWN_MS;
+
+    // Diagnose veraendert niemals SOLL. IST und Abweichung werden aber
+    // nach dem Test sichtbar; Reduktion folgt dem tatsaechlichen IST.
+    const bool istGerade = readIstGerade(index);
+    WeichenStatus& st = m_status[index];
+    st.lastIstGerade = istGerade;
+    st.lastSollGerade = m_state[index];
+    st.lastCheckOk = (istGerade == m_state[index]);
+    st.everChecked = true;
+    const WPins& p = WEICHEN_PINS[index];
+    if (p.hasRed && p.pinRed != 255)
+    {
+        const bool redActive = reductionShouldBeActive(index, istGerade);
+        digitalWrite(p.pinRed, redActive ? LOW : HIGH);
+        m_redActive[index] = redActive;
+    }
+}
+
+bool WeichenHub::stopDiagPulse()
+{
+    if (!m_diagPulseActive) return false;
+    finishDiagPulse(millis());
+    return true;
 }
 
 void WeichenHub::startPulseCustom(uint8_t index, bool gerade, uint32_t pulseMs)
@@ -343,7 +399,9 @@ void WeichenHub::stopPulseAndCheck(const Cmd& cmd)
 
 bool WeichenHub::startSelftest(uint16_t mask)
 {
-    if (m_stActive) return false;
+    // Nie einen laufenden normalen/Diagnose-Puls unterbrechen und dabei
+    // dessen Abschalt-Timer verlieren. Auch keine vorhandene Queue verwerfen.
+    if (m_stActive || m_pulseActive || m_qCount != 0) return false;
 
     // Queue leeren (keine Altlasten)
     m_qHead = m_qTail = m_qCount = 0;
@@ -618,7 +676,10 @@ void WeichenHub::update()
     if (m_pulseActive)
     {
         if ((int32_t)(now - m_pulseUntilMs) >= 0)
-            stopPulseAndCheck(m_activeCmd);
+        {
+            if (m_diagPulseActive) finishDiagPulse(now);
+            else stopPulseAndCheck(m_activeCmd);
+        }
         return;
     }
 
